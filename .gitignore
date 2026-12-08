@@ -1,0 +1,11 @@
+# eval output / scratch
+/evals/out/
+/tmp/
+.DS_Store
+
+# generated binary artifacts (not committed yet)
+*.pact
+*.bin
+*.zip
+*.wasm
+*.rlib
