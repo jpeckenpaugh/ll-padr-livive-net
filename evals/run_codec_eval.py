@@ -1,12 +1,20 @@
 #!/usr/bin/env python3
 import os, random, string, subprocess, sys, zlib, json
 
-ROOT = os.path.dirname(os.path.abspath(__file__))
-NSC = os.environ.get('NSC_BIN', os.path.join(ROOT, '..', 'codec', 'nsc', 'target', 'release', 'nsc'))
+ROOT = os.path.dirname(os.path.abspath(__file__))          # .../ll-padr-livive-net/evals
+REPO = os.path.dirname(ROOT)                                # .../ll-padr-livive-net
+PACT_REPO = os.environ.get('PACT_REPO', os.path.join(REPO, '..', 'll-pact-livive-net'))
+NSC = os.environ.get('NSC_BIN', os.path.join(PACT_REPO, 'codec', 'nsc', 'target', 'release', 'nsc'))
 OUT = os.path.join(ROOT, 'out')
-FIX = os.path.join(ROOT, '..', 'fixtures')
+FIX = os.path.join(REPO, 'fixtures')
 os.makedirs(FIX, exist_ok=True)
 os.makedirs(OUT, exist_ok=True)
+
+if not os.path.exists(NSC):
+    sys.exit(
+        f'NSC binary not found: {NSC}\n'
+        f'Build it (cd {PACT_REPO}/codec/nsc && cargo build --release) or set NSC_BIN.'
+    )
 
 random.seed(42)
 alpha = string.ascii_letters + string.digits + ' \n\t{}[],:\"-_./'
@@ -27,7 +35,7 @@ def make_random_text(n):
 
 sizes = [1024, 10*1024, 100*1024]
 # also include the real JSON
-real = os.path.join(ROOT, '..', 'examples', 'commit_event', 'commit_event.min.json')
+real = os.path.join(REPO, 'examples', 'commit_event', 'commit_event.min.json')
 
 def run_case(name, data):
     inp = os.path.join(FIX, name)
