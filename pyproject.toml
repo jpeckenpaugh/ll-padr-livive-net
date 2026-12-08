@@ -1,0 +1,15 @@
+[project]
+name = "ll-padr-livive-net"
+version = "0.2.0"
+description = "LodaLite PADR (Packed Ablation Dimensional Reducer/Restorer)"
+readme = "README.md"
+requires-python = ">=3.9"
+dependencies = []
+
+[dependency-groups]
+dev = [
+    "pytest>=8.0.0",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

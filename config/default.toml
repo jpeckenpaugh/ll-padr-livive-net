@@ -1,0 +1,9 @@
+[padr]
+default_format = "PACT/0.2"
+out_dir = "/tmp/pact_out"
+verify_byte_for_byte = true
+
+[canonical]
+ensure_ascii = false
+separators = [",", ":"]
+trailing_newline = false

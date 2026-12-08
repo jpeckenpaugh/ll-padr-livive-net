@@ -1,0 +1,8 @@
+services:
+  padr:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    volumes:
+      - ../examples:/app/examples:ro
+      - ../fixtures:/app/fixtures:ro
