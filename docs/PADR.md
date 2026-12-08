@@ -1,5 +1,11 @@
 # PACT / PADR
 
+> **Historical snapshot.** This document is a preserved copy of the original
+> experiment/spec (source: `ll-pact-livive-net/docs/SPEC.md`). Links and paths
+> below (`pact-experiment/`, `grail.db`, etc.) refer to the original workspace
+> and are not present in this repo. The current, canonical contract is
+> `ll-pact-livive-net/docs/WIRE-CONTRACT.md` (see `docs/wire-contract-ref.md`).
+
 **PACT** — *Packed Ablation Contractual Transport*  
 **PADR** — *Packed Ablation Dimensional Reducer/Restorer* (the zip/unzip-style process)
 

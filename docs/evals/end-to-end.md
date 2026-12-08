@@ -21,11 +21,15 @@ Checks:
 - `BYTE_EQUAL_REBUILT_CANONICAL=True`
 - sidecar SHA-256: `fa26bb0d5f04c34cf9dbeb7459379b4f9e77fcede308bf3cc3a7729319b717b5`
 
+Decoder validation: the same `commit_event.pact` restores byte-identically via
+the PACT `no_std` core (`ll-pact-livive-net/codec/pact-core`) and its wasm32
+shim (`codec/pact-wasm`).
+
 ## Compression comparison (NSC5 balanced, 32 KiB, ZIP-compatible)
 
 | Artifact | Raw | System `zip -9` | NSC5 balanced (raw deflate) |
 |---|---:|---:|---:|
-| Origin JSON | 841,438 | 243,098 | 251,135 |
+| Origin JSON | 841,438 | 243,118 | 251,135 |
 | PACT main (SHAs stripped) | 176,822 | 101,396 | 115,150 |
 | SHA sidecar (binary) | 106,480 | 106,680 | 106,550 |
 | Manifest | 514 | 458 | 348 |

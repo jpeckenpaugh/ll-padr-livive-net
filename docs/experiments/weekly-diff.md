@@ -1,5 +1,9 @@
 # Weekly snapshot/diff experiment (commit_event)
 
+> **Historical snapshot** (source: `ll-pact-livive-net/docs/experiments/weekly-delta.md`).
+> Commands below assume a `pact-experiment/` workspace and `grail.db` that are
+> not present in this repo. Kept for the measured evidence only.
+
 ## Goal
 
 Measure the “first approach” for incremental updates:
