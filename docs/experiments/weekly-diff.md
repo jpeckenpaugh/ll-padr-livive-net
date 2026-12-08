@@ -1,8 +1,10 @@
 # Weekly snapshot/diff experiment (commit_event)
 
-> **Historical snapshot** (source: `ll-pact-livive-net/docs/experiments/weekly-delta.md`).
+> **Historical snapshot** (source:
+> [`../ll-pact-livive-net/docs/experiments/weekly-delta.md`](../../../ll-pact-livive-net/docs/experiments/weekly-delta.md)).
 > Commands below assume a `pact-experiment/` workspace and `grail.db` that are
-> not present in this repo. Kept for the measured evidence only.
+> not present in this repo. Kept for the measured evidence only. Current, local
+> pipeline evidence is in [`../evals/`](../evals/).
 
 ## Goal
 
@@ -122,7 +124,10 @@ PY
 - Delta artifacts are much smaller (only new commits).
 - Cumulative transfer over 4 weeks should favor `initial full + deltas` substantially.
 
-(Preliminary model from this dataset: ~900 KB cumulative full ZIPs over 4 weekly snapshots vs ~318 KB cumulative for initial+delta-style transfer; to be confirmed by actual run.)
+(Measured on this dataset: **894,665 B** cumulative full ZIPs over 4 weekly
+snapshots vs **244,322 B** for W1 full + deltas, a **72.7%** saving; see the
+tables in [`PADR.md`](../PADR.md) / the sibling
+[`weekly-delta.md`](../../../ll-pact-livive-net/docs/experiments/weekly-delta.md).)
 
 ## Notes / follow-ons (out of scope for this run)
 

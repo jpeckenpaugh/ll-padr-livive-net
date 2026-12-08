@@ -6,9 +6,9 @@ COLD_ID sidecar: `commit_event.sha/tree_sha`, `anchor.sha/tree_sha`,
 SHAs).
 
 Script: `tools/grail_full_pact.py` — deterministic export, COLD replacement,
-multi-table **PACT/0.2 (`PAMT`)** pack, SHA sidecar, and in-script round-trip
-verification. The vendored copy is drift-checked against the PACT source of
-truth by `tools/check_producer_sync.py`.
+multi-table **PACT/0.2 (`PAMT`, version 2)** pack, SHA sidecar, and in-script
+round-trip verification. The vendored copy is drift-checked against the PACT
+source of truth by `tools/check_producer_sync.py`.
 
 ```bash
 python3 tools/grail_full_pact.py /path/to/grail.db --out /tmp/grail_full_out
@@ -19,14 +19,23 @@ python3 tools/grail_full_pact.py /path/to/grail.db --out /tmp/grail_full_out
 # PACT_ROUND_TRIP_OK True
 ```
 
+Or run the whole loop (produce + independent PACT restore) in one shot:
+
+```bash
+python3 evals/run_full_pact_eval.py --db ../grail.db --out /tmp/grail_full_eval
+# "producer_rc": 0, "restore_rc": 0,
+# "restore": {"SCRATCH_SLOTS": "4487", "CANONICAL_BYTES": "3367699", "MATCH": "true"},
+# "ok": true
+```
+
 ## Artifacts
 
 | Artifact | Bytes |
 |---|---:|
-| Full raw/origin JSON | 3,367,699 |
-| Full COLD JSON (`sha` -> `$cold_sha`) | 3,081,660 |
+| Full raw/origin JSON (`grail.full.origin.json`) | 3,367,699 |
+| Full COLD JSON (`grail.full.cold.json`, `sha` -> `$cold_sha`) | 3,081,660 |
 | **PACT/0.2 pack (`grail.full.pact`)** | **609,796** |
-| SHA sidecar (20B/SHA, 5,324 unique) | 106,480 |
+| SHA sidecar (`grail.full.sha_sidecar.bin`, 20B/SHA, 5,324 unique) | 106,480 |
 | Manifest (`manifest.json`) | 1,576 |
 
 - origin sha256 `2e2f59e3033848d04c98a7d0343f97210f7ff830375f846d6e608180d017afc8`
@@ -60,6 +69,8 @@ nullable.
 
 ## Restore verification (PACT no_std core)
 
+From the PADR repo root:
+
 ```bash
 cd ../ll-pact-livive-net/codec/pact-core
 cargo run --quiet --example restore -- \
@@ -83,7 +94,11 @@ cargo run --quiet --example restore -- \
 ## Takeaways
 
 - Semantic SHA stripping reduces full DB JSON raw 3,367,699 -> 3,081,660 and zipped 429,889 -> 253,214.
-- The binary PACT/0.2 pack is 609,796 B raw and restores to the exact origin bytes.
+- The binary PACT/0.2 pack is 609,796 B raw and restores to the exact origin bytes (`CANONICAL_BYTES=3367699`, `MATCH=true`).
 - SHA sidecar remains incompressible; keep it lazy.
 - COLD_ID-only transport is the key win when SHAs can be rehydrated.
 - NSC5 is valid/ZIP-compatible but trails `zip -9` on this workload; configurable max mode regressed due fixed block-split hash reset.
+
+See [`architecture.md`](../architecture.md) for the pipeline and
+[`verification.md`](../verification.md#reproducing-the-evidence) for exact
+reproduction commands.

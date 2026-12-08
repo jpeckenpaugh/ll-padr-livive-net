@@ -1,10 +1,136 @@
-# PACT / PADR
+# PADR — Packed Ablation Dimensional Reducer/Restorer
 
-> **Historical snapshot.** This document is a preserved copy of the original
-> experiment/spec (source: `ll-pact-livive-net/docs/SPEC.md`). Links and paths
-> below (`pact-experiment/`, `grail.db`, etc.) refer to the original workspace
-> and are not present in this repo. The current, canonical contract is
-> `ll-pact-livive-net/docs/WIRE-CONTRACT.md` (see `docs/wire-contract-ref.md`).
+**PADR** is the *process* side of the LodaLite packing paradigm: reduce source
+data into PACT artifacts, restore canonical source, and verify byte-for-byte
+against manifests and hashes. It is the zip/unzip-style role for PACT — the
+producer and the acceptance test, not the byte-level codec.
+
+The artifact/contract/codec side (**PACT**) lives in the companion repo
+[`../../ll-pact-livive-net`](../../ll-pact-livive-net/README.md). PADR produces
+packs that satisfy the PACT wire contract; PACT's `no_std` Rust core decodes
+them.
+
+## Two-repo split
+
+| Side | Repo | Owns |
+|---|---|---|
+| **PADR** | this repo (`ll-padr-livive-net`) | producers (`tools/`), evals (`evals/`), golden input + fixtures, measured evidence |
+| **PACT** | `ll-pact-livive-net` | wire contract (`docs/WIRE-CONTRACT.md`), `no_std` decoder (`codec/pact-core`), wasm shim (`codec/pact-wasm`), NSC deflate/ZIP codec (`codec/nsc`) |
+
+Rule: PADR **produces** and **verifies**; PACT **defines and decodes**. The
+vendored full-DB producer (`tools/grail_full_pact.py`) is byte-identical to the
+PACT copy and guarded by `tools/check_producer_sync.py`.
+
+## Reduce / restore / verify contract
+
+- **Reduce:** `source -> pack + sidecar + manifest`
+- **Restore:** `pack + sidecar (+ manifest) -> canonical source`
+- **Verify:** `restore(pack, sidecar) == canonical source` byte-for-byte, and
+  pack/sidecar/origin hashes match the manifest.
+
+Restore is performed by PACT, not by PADR. PADR's own round-trip checks are
+producer-side self-tests; the independent gate is
+`codec/pact-core/examples/restore.rs`.
+
+## Artifacts
+
+| Artifact | Single table (PACT/0.1) | Full DB (PACT/0.2) | Contents |
+|---|---|---|---|
+| pack | `commit_event.pact` | `grail.full.pact` | binary container; embeds `sha256(sidecar)` |
+| sidecar | `sha_sidecar.bin` | `grail.full.sha_sidecar.bin` | `20 bytes × n_shas`, deterministic order |
+| manifest | `manifest.json` | `manifest.json` | format, counts, table rows×cols, hashes (audit) |
+| canonical source | `commit_event.min.json` | `grail.full.origin.json` | `{"tables":{...}}` for the multi-table pack |
+
+- The pack is the payload; the sidecar is the cold SHA bytes.
+- **Lazy sidecar:** a client that only needs local handles can ship/load the
+  pack without the sidecar. Emitting canonical JSON (which materializes SHA
+  strings) requires it.
+- The pack embeds the sidecar commitment, so the decoder verifies the sidecar
+  before emitting output even when `manifest.json` is absent. The manifest is
+  the human/audit record.
+- ZIP is transport only (`zip -9`), never part of the format.
+
+## PACT/0.1 vs PACT/0.2 at a glance
+
+| | PACT/0.1 | PACT/0.2 |
+|---|---|---|
+| magic | `PACT` | `PAMT`, version `2` |
+| topology | single table | multi-table `{"tables":{name:[rows]}}` |
+| used for | `commit_event` (2,690 × 12) | full `grail.db` (15 tables) |
+| producer | `tools/reduce_restore.py` | `tools/grail_full_pact.py` |
+| pack / sidecar | `commit_event.pact` / `sha_sidecar.bin` | `grail.full.pact` / `grail.full.sha_sidecar.bin` |
+| sidecar placement | between words and combos | one global commit near header |
+| restore | `pact-core` auto-detects v1/v2 | `pact-core` auto-detects v1/v2 |
+
+Both share the same cell kinds (int, string, float-as-raw-token, SHA-string),
+token dictionary (symbols/words/combos), zigzag varints, and canonical JSON
+emitter. See the [wire contract](../../ll-pact-livive-net/docs/WIRE-CONTRACT.md)
+§4 for the byte layouts.
+
+## CLI examples
+
+Run from the PADR repo root.
+
+```bash
+# PACT/0.1 — commit_event reduce + producer self-check
+python3 tools/reduce_restore.py examples/commit_event/commit_event.min.json --out /tmp/pact_out
+# ROUND_TRIP_OK= True
+# Byte-for-byte rebuilt == canonical input: True
+
+# PACT/0.2 — full grail.db reduce + in-script round-trip
+python3 tools/grail_full_pact.py /path/to/grail.db --out /tmp/grail_full_out
+# TABLES 15
+# SHA_COUNT 5324
+# PACT_BYTES 609796
+# COLD_ROUND_TRIP_OK True
+# PACT_ROUND_TRIP_OK True
+
+# Independent restore through the PACT no_std core (acceptance gate)
+(cd ../ll-pact-livive-net/codec/pact-core && \
+  cargo run --quiet --example restore -- \
+    /tmp/grail_full_out/grail.full.pact \
+    /tmp/grail_full_out/grail.full.sha_sidecar.bin \
+    --expect /tmp/grail_full_out/grail.full.origin.json)
+# SCRATCH_SLOTS=4487
+# CANONICAL_BYTES=3367699
+# MATCH=true
+```
+
+Drift and eval entry points (from the PADR repo root):
+
+```bash
+python3 tools/check_producer_sync.py   # vendored producer vs PACT source of truth
+python3 evals/run_codec_eval.py        # NSC/ZIP interop
+python3 evals/run_full_pact_eval.py    # produce PACT/0.2 + restore via PACT core
+
+# wasm32 restore (raw pack, sidecar, or ZIP bundle)
+(cd ../ll-pact-livive-net/codec/pact-wasm && \
+  cargo build --release --target wasm32-unknown-unknown && \
+  node examples/verify.mjs)
+```
+
+## Where the canonical contract lives
+
+- Wire contract (source of truth): [`../../ll-pact-livive-net/docs/WIRE-CONTRACT.md`](../../ll-pact-livive-net/docs/WIRE-CONTRACT.md)
+- Local pointer + summary: [`wire-contract-ref.md`](wire-contract-ref.md)
+- Verification rules and reproduction: [`verification.md`](verification.md)
+- End-to-end pipeline: [`architecture.md`](architecture.md)
+
+---
+
+# Historical snapshot — original PACT/PADR SPEC
+
+> **Historical, non-local.** Everything below this divider is a preserved copy
+> of the original experiment/spec (source:
+> [`../../ll-pact-livive-net/docs/SPEC.md`](../../ll-pact-livive-net/docs/SPEC.md)).
+> Paths such as `pact-experiment/`, `grail.db`, `grail.zip`, and
+> `*.md` experiment logs refer to the original workspace
+> (`/Users/jarad/git/dec-06`), are **not** present in this repo, and are kept
+> only to preserve the measured evidence. Sibling-repo experiment logs are
+> linked where a current copy exists. The current, canonical contract is
+> [`../../ll-pact-livive-net/docs/WIRE-CONTRACT.md`](../../ll-pact-livive-net/docs/WIRE-CONTRACT.md).
+> Measurements below are historical; current verified numbers are in
+> [`verification.md`](verification.md) and [`evals/`](evals/).
 
 **PACT** — *Packed Ablation Contractual Transport*  
 **PADR** — *Packed Ablation Dimensional Reducer/Restorer* (the zip/unzip-style process)
@@ -15,19 +141,19 @@ A paradigm for packing structured data into smaller, verifiable, lazily-rehydrat
 
 ## Why this exists
 
-This repo contains `grail.db` (SQLite, 2,338,816 bytes) and `grail.zip` (759,730 bytes), a crawl/index snapshot of GitHub repository activity (89 repos, 2,690 commit events, 1,262 anchors, 1,223 edges). The JSON/ZIP packaging around this data is simple, but it leaves several seams unexplored: repeated structure, high-entropy IDs, weekly snapshot redundancy, and optional-vs-required fields for specific clients.
+The original workspace contains `grail.db` (SQLite, 2,338,816 bytes) and `grail.zip` (759,730 bytes), a crawl/index snapshot of GitHub repository activity (89 repos, 2,690 commit events, 1,262 anchors, 1,223 edges). The JSON/ZIP packaging around this data is simple, but it leaves several seams unexplored: repeated structure, high-entropy IDs, weekly snapshot redundancy, and optional-vs-required fields for specific clients.
 
-PACT/PADR names the approach explored in this repo: **reduce dimensions aggressively, but only under an explicit contract that preserves reconstruction and verification.**
+PACT/PADR names the approach explored there: **reduce dimensions aggressively, but only under an explicit contract that preserves reconstruction and verification.**
 
-## Supporting artifacts in this repo
+## Supporting artifacts in the original workspace
 
-- [commit-event-compression-experiment.md](./commit-event-compression-experiment.md) — detailed tokenization/index/ablation experiment log (source for most measurements below).
-- [weekly-diff-experiment.md](./weekly-diff-experiment.md) — runnable weekly snapshot vs delta experiment.
-- [grail.db](./grail.db) / [grail.zip](./grail.zip) — source dataset (SQLite) and zipped copy.
-- [cde-full-repos-mapping.md](./cde-full-repos-mapping.md) — repo/domain mapping context for the corpus.
-- [recent-github-projects.md](./recent-github-projects.md) — project inventory context.
+- [`../../ll-pact-livive-net/docs/experiments/commit-event-ablation.md`](../../ll-pact-livive-net/docs/experiments/commit-event-ablation.md) — detailed tokenization/index/ablation experiment log (source for most measurements below; current sibling copy).
+- [`../../ll-pact-livive-net/docs/experiments/weekly-delta.md`](../../ll-pact-livive-net/docs/experiments/weekly-delta.md) — weekly snapshot vs delta experiment (current sibling copy).
+- `grail.db` / `grail.zip` — source dataset (SQLite) and zipped copy (original workspace, not local).
+- `cde-full-repos-mapping.md` — repo/domain mapping context for the corpus (original workspace).
+- `recent-github-projects.md` — project inventory context (original workspace).
 
-Reproducible experiment files (copied into this working directory): [pact-experiment/](./pact-experiment/).
+Reproducible experiment files (original workspace, not local): `pact-experiment/`.
 
 ## Core concepts
 
@@ -84,7 +210,7 @@ All measurements below come from the `commit_event` table exported from `grail.d
 | minified JSON bz2 | 191,899 | baseline |
 | minified JSON lzma | 199,676 | baseline |
 
-Source: [commit-event-compression-experiment.md](./commit-event-compression-experiment.md).
+Source: `commit-event-compression-experiment.md` (original workspace; current sibling copy: [`commit-event-ablation.md`](../../ll-pact-livive-net/docs/experiments/commit-event-ablation.md)).
 
 ### PACT prototype formats (PADR experiments)
 
@@ -102,7 +228,7 @@ Also: GRC1 + zlib9 = 206,252 B; GRC1 + lzma = 193,512 B.
 
 ### Dimensional reduction / lossless ablation findings
 
-From [commit-event-compression-experiment.md](./commit-event-compression-experiment.md):
+From the original `commit-event-compression-experiment.md`:
 
 - **Token dictionary (reversible):** 9,623 unique case-sensitive `[A-Za-z0-9]+` tokens; round-trip exact.
 - **n-gram sweet spot:** direct n-gram net savings peaked around n=2–3; larger n became near-singleton (97%+ singleton by n=8).
@@ -125,7 +251,9 @@ Combo-layer ablation (measured rough model): overgenerated 340 combos -> pruned 
 
 ## Weekly delta experiment (actual numbers)
 
-From [weekly-diff-experiment.md](./weekly-diff-experiment.md), run artifacts in [pact-experiment/weekly/](./pact-experiment/weekly/):
+From `weekly-diff-experiment.md` (original workspace; current sibling copy:
+[`weekly-delta.md`](../../ll-pact-livive-net/docs/experiments/weekly-delta.md)),
+run artifacts in `pact-experiment/weekly/` (original workspace, not local):
 
 ### Full snapshots (weekly)
 
@@ -151,7 +279,7 @@ Cumulative delta ZIP: **30,462 B**.
 ### Transfer comparison
 
 | Strategy | Bytes | Savings |
-|---|---:|---:|
+|---|---:|---|
 | Full ZIP each week | 894,665 | - |
 | W1 full + deltas | 244,322 | 72.7% |
 
@@ -175,9 +303,9 @@ This allows compaction/reindexing (new dict order, bucket widths, ablation choic
 
 **Per-repo hot-loading / shard lazy loading:** partition by `repo_id` (89 repos; median 15 rows/repo, max 369). Clients querying 3 repos can fetch only those shards/indexes and lazy-hydrate COLD_ID SHA sidecars. This is the next dimensional reduction after weekly deltas.
 
-## Reproducibility
+## Reproducibility (historical)
 
-Run from repo root (`/Users/jarad/git/dec-06`):
+Run from the original workspace root (`/Users/jarad/git/dec-06`):
 
 ```bash
 # GRC1 round-trip
@@ -196,18 +324,21 @@ python3 pact-experiment/grail_compact_v5_template.py test pact-experiment/commit
 # See weekly-diff-experiment.md for the full script.
 ```
 
-Artifacts produced by this work are stored in [pact-experiment/](./pact-experiment/) for reproducibility (not `/tmp`).
+Historical artifacts were stored in `pact-experiment/` (original workspace, not
+local).
 
-## End-to-end 2-file PACT pack (implemented)
+## End-to-end 2-file PACT pack (historical implementation)
 
-Script: [pact-experiment/pact_pack.py](./pact-experiment/pact_pack.py)
+Script (original workspace): `pact-experiment/pact_pack.py`. The current
+single-table producer is `tools/reduce_restore.py` (PADR); the PACT copy is
+`pact_pack.py`.
 
 This script takes `commit_event` JSON, builds 2 PACT files + manifest, zips them, and compares against a vanilla JSON ZIP. It also performs a deterministic rebuild and byte-for-byte check.
 
 **Canonicalization (pinned):** `json.dumps(obj, ensure_ascii=False, separators=(",",":"))`  
 (no insignificant whitespace, no trailing newline; newlines inside JSON strings remain escaped as `\n` by JSON encoding).
 
-Run:
+Run (historical path):
 
 ```bash
 python3 pact-experiment/pact_pack.py pact-experiment/commit_event.min.json --out pact-experiment/pact_pack_out
@@ -230,11 +361,13 @@ Checks:
 - `Byte-for-byte rebuilt == canonical input: True`
 - Sidecar SHA-256 recorded in manifest: `fa26bb0d5f04c34cf9dbeb7459379b4f9e77fcede308bf3cc3a7729319b717b5`
 
-Outputs: [pact-experiment/pact_pack_out/](./pact-experiment/pact_pack_out/)
+Outputs (historical): `pact-experiment/pact_pack_out/`.
 
 ## NSC no_std compressor (NSC0-NSC5) + ZIP interop
 
-Implementation: [pact-experiment/nsc/](./pact-experiment/nsc/) (`src/lib.rs` is `#![no_std]` core; `main.rs` is std harness).
+Implementation: `pact-experiment/nsc/` (original workspace; current codec:
+[`../../ll-pact-livive-net/codec/nsc/`](../../ll-pact-livive-net/codec/nsc/))
+(`src/lib.rs` is `#![no_std]` core; `main.rs` is std harness).
 
 - **NSC0-NSC2:** LZSS-style no_std state-machine compressor, 32 KiB window, hash-chain + lazy matching, block-mesh parallel harness (lodolite-style deterministic cores). NSC2 container round-trips byte-equal.
 - **NSC3:** fixed-Huffman raw DEFLATE encoder (RFC 1951 block type 1) + CRC32/ZIP writer (`zip.rs`). Produces ZIPs accepted by system `unzip -t/-p` (forward interop).
@@ -287,7 +420,7 @@ Readout:
 - Iter2 is one reparse pass (no convergence loop).
 - 32 KiB window retained for ZIP/deflate compatibility.
 
-Reproduce:
+Reproduce (historical path):
 
 ```bash
 cd pact-experiment/nsc
